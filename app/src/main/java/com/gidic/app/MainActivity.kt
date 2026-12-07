@@ -39,6 +39,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
@@ -537,26 +539,46 @@ fun KataKlikApp(activity: ComponentActivity) {
                 selRange?.let { if (it.last < caption.length) addStyle(SpanStyle(color = Accent), it.first, it.last + 1) }
             }
         }
-        Text(
-            annotated, color = Color.White, fontSize = size, lineHeight = size * 1.3f, textAlign = TextAlign.Center,
-            fontWeight = FontWeight.Bold,
-            style = TextStyle(shadow = Shadow(Color.Black, Offset(2f, 2f), 8f)),
-            onTextLayout = { layout = it },
-            modifier = modifier
-                .onGloballyPositioned { captionRect = it.boundsInWindow() }
-                .pointerInput(caption) {
-                    detectTapGestures { pos ->
-                        val l = layout ?: return@detectTapGestures
-                        val off = l.getOffsetForPosition(pos)
-                        val m = WORD.findAll(caption).firstOrNull { off in it.range || off == it.range.last + 1 } ?: return@detectTapGestures
-                        val a = l.getBoundingBox(m.range.first)
-                        val z = l.getBoundingBox(m.range.last)
-                        val cx = if (a.top == z.top) (a.left + z.right) / 2f else a.center.x
-                        wordAnchor = Offset(captionRect.left + cx, captionRect.top + a.top)
-                        translate(m.value, m.range)
-                    }
+        val outline = s.capOutline
+        Box(modifier, contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.clip(RoundedCornerShape(6.dp))
+                    .background(if (s.capBg) Color.Black.copy(alpha = s.capBgAlpha) else Color.Transparent)
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
+            ) {
+                if (outline > 0) {
+                    // Lapisan bawah: garis tepi hitam (tebal diatur di Setting)
+                    Text(
+                        caption, fontSize = size, lineHeight = size * 1.3f, textAlign = TextAlign.Center,
+                        fontWeight = FontWeight.Bold,
+                        style = TextStyle(
+                            color = Color.Black,
+                            drawStyle = Stroke(width = outline * 2f * 2.5f, join = StrokeJoin.Round)
+                        )
+                    )
                 }
-        )
+                Text(
+                    annotated, color = Color.White, fontSize = size, lineHeight = size * 1.3f, textAlign = TextAlign.Center,
+                    fontWeight = FontWeight.Bold,
+                    style = if (outline > 0) TextStyle() else TextStyle(shadow = Shadow(Color.Black, Offset(2f, 2f), 8f)),
+                    onTextLayout = { layout = it },
+                    modifier = Modifier
+                        .onGloballyPositioned { captionRect = it.boundsInWindow() }
+                        .pointerInput(caption) {
+                            detectTapGestures { pos ->
+                                val l = layout ?: return@detectTapGestures
+                                val off = l.getOffsetForPosition(pos)
+                                val m = WORD.findAll(caption).firstOrNull { off in it.range || off == it.range.last + 1 } ?: return@detectTapGestures
+                                val a = l.getBoundingBox(m.range.first)
+                                val z = l.getBoundingBox(m.range.last)
+                                val cx = if (a.top == z.top) (a.left + z.right) / 2f else a.center.x
+                                wordAnchor = Offset(captionRect.left + cx, captionRect.top + a.top)
+                                translate(m.value, m.range)
+                            }
+                        }
+                )
+            }
+        }
     }
 
     @Composable
@@ -692,8 +714,7 @@ fun KataKlikApp(activity: ComponentActivity) {
                     }
                     if (caption.isNotEmpty()) {
                         CaptionView(
-                            Modifier.align(Alignment.BottomCenter).padding(bottom = (s.capBottom + (if (showControls) 56 else 0)).dp).fillMaxWidth(0.94f)
-                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                            Modifier.align(Alignment.BottomCenter).padding(bottom = (s.capBottom + (if (showControls) 56 else 0)).dp).fillMaxWidth(0.94f),
                             s.capSize.sp
                         )
                     }

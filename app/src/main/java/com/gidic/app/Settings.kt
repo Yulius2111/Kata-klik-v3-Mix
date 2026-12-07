@@ -61,6 +61,23 @@ class AppSettings(ctx: Context) {
         get() = _capSize.value
         set(v) { _capSize.value = v; p.edit().putFloat("capSize", v).apply() }
 
+    /** Ketebalan garis tepi (outline) hitam teks subtitle, 0 = mati. */
+    private val _capOutline = mutableStateOf(p.getInt("capOutline", 2))
+    var capOutline: Int
+        get() = _capOutline.value
+        set(v) { _capOutline.value = v; p.edit().putInt("capOutline", v).apply() }
+
+    /** Latar hitam transparan di belakang subtitle (seperti YouTube). */
+    private val _capBg = mutableStateOf(p.getBoolean("capBg", false))
+    var capBg: Boolean
+        get() = _capBg.value
+        set(v) { _capBg.value = v; p.edit().putBoolean("capBg", v).apply() }
+
+    private val _capBgAlpha = mutableStateOf(p.getFloat("capBgAlpha", 0.5f))
+    var capBgAlpha: Float
+        get() = _capBgAlpha.value
+        set(v) { _capBgAlpha.value = v; p.edit().putFloat("capBgAlpha", v).apply() }
+
     /** Jarak subtitle dari tepi bawah layar (dp). Makin besar = makin ke atas. */
     private val _capBottom = mutableStateOf(p.getInt("capBottom", 28))
     var capBottom: Int
@@ -320,6 +337,29 @@ fun PlayerSettingsPanel(
             SquareBtn({ s.capSize = (s.capSize - 2f).coerceAtLeast(16f) }) { Text("A-", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
             Text("${s.capSize.roundToInt()}", color = Color(0xCCFFFFFF), fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.width(52.dp))
             SquareBtn({ s.capSize = (s.capSize + 2f).coerceAtMost(60f) }) { Text("A+", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
+        }
+
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Outline", color = Color.White, fontSize = 15.sp, modifier = Modifier.width(64.dp))
+            SquareBtn({ s.capOutline = (s.capOutline - 1).coerceAtLeast(0) }) { Text("-", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold) }
+            Text(if (s.capOutline == 0) "Mati" else "${s.capOutline}", color = Color(0xCCFFFFFF), fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.width(52.dp))
+            SquareBtn({ s.capOutline = (s.capOutline + 1).coerceAtMost(8) }) { Text("+", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold) }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Latar", color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f))
+            Switch(
+                checked = s.capBg, onCheckedChange = { s.capBg = it },
+                colors = SwitchDefaults.colors(checkedTrackColor = Accent, checkedThumbColor = Color.White)
+            )
+        }
+        if (s.capBg) {
+            Text("Transparansi hitam ${(s.capBgAlpha * 100).roundToInt()}%", color = Color(0xCCFFFFFF), fontSize = 12.sp)
+            Slider(
+                value = s.capBgAlpha, onValueChange = { s.capBgAlpha = it }, valueRange = 0.1f..1f,
+                colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent)
+            )
         }
 
         // Track audio: hanya muncul bila video punya 2 audio atau lebih
