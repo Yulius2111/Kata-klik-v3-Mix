@@ -61,6 +61,12 @@ class AppSettings(ctx: Context) {
         get() = _capSize.value
         set(v) { _capSize.value = v; p.edit().putFloat("capSize", v).apply() }
 
+    /** true = pakai subtitle bawaan video (MKV/WebM) sebagai sumber teks ketuk-kata; false = subtitle luar (.srt). */
+    private val _useEmbedded = mutableStateOf(p.getBoolean("useEmbedded", false))
+    var useEmbedded: Boolean
+        get() = _useEmbedded.value
+        set(v) { _useEmbedded.value = v; p.edit().putBoolean("useEmbedded", v).apply() }
+
     /** Ketebalan garis tepi (outline) hitam teks subtitle, 0 = mati. */
     private val _capOutline = mutableStateOf(p.getInt("capOutline", 2))
     var capOutline: Int
@@ -303,6 +309,11 @@ fun PlayerSettingsPanel(
     onPickAudio: (Int) -> Unit,
     onOpenSub: () -> Unit,
     onSetDecode: (Boolean) -> Unit,
+    onSetSource: (Boolean) -> Unit,
+    embTracks: List<Pair<Long, String>>,
+    curEmb: Long,
+    embBusy: Boolean,
+    onPickEmb: (Long) -> Unit,
     onClose: () -> Unit
 ) {
     Column(
@@ -315,14 +326,48 @@ fun PlayerSettingsPanel(
         }
 
         PanelLabel("SUBTITLE")
-        Row(
-            Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(12.dp)).background(Color(0x33FFFFFF)).clickable(onClick = onOpenSub)
-                .padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            CCIcon(Color.White)
-            Spacer(Modifier.width(12.dp))
-            Text("Buka subtitle", color = Color.White, fontSize = 15.sp)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((label, emb) in listOf("Subtitle luar" to false, "Bawaan video" to true)) {
+                val on = s.useEmbedded == emb
+                Box(
+                    Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(12.dp))
+                        .background(if (on) Accent else Color(0x33FFFFFF)).clickable { if (!on) onSetSource(emb) },
+                    contentAlignment = Alignment.Center
+                ) { Text(label, color = if (on) OnAccent else Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium) }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        if (!s.useEmbedded) {
+            Row(
+                Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(12.dp)).background(Color(0x33FFFFFF)).clickable(onClick = onOpenSub)
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CCIcon(Color.White)
+                Spacer(Modifier.width(12.dp))
+                Text("Buka subtitle", color = Color.White, fontSize = 15.sp)
+            }
+        } else {
+            Text(
+                when {
+                    embTracks.isEmpty() -> "Tidak ada subtitle teks bawaan di video ini."
+                    embBusy -> "Membaca subtitle dari video…"
+                    else -> "Subtitle bawaan dimuat. Ketuk kata untuk terjemahan."
+                },
+                color = Color(0xCCFFFFFF), fontSize = 12.sp
+            )
+            for ((no, name) in embTracks) {
+                val on = no == curEmb
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 2.dp).clip(RoundedCornerShape(12.dp))
+                        .background(if (on) Color(0x4454B88F) else Color(0x22FFFFFF))
+                        .clickable { onPickEmb(no) }.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(name, color = if (on) Accent else Color.White, fontSize = 14.sp, lineHeight = 18.sp, modifier = Modifier.weight(1f))
+                    if (on) Text("✓", color = Accent, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                }
+            }
         }
         Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {

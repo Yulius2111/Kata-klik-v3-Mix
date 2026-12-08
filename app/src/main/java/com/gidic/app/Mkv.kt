@@ -20,11 +20,15 @@ class SubTrack {
     val isText: Boolean
         get() = type == 17L && (codec == "S_TEXT/UTF8" || codec == "S_TEXT/ASCII" ||
                 codec == "S_TEXT/ASS" || codec == "S_TEXT/SSA" ||
-                codec == "S_ASS" || codec == "S_SSA" || codec == "S_TEXT/WEBVTT")
+                codec == "S_ASS" || codec == "S_SSA" || codec == "S_TEXT/WEBVTT" ||
+                codec == "D_WEBVTT/SUBTITLES" || codec == "D_WEBVTT/CAPTIONS")
     val isAss: Boolean
         get() = codec == "S_TEXT/ASS" || codec == "S_TEXT/SSA" || codec == "S_ASS" || codec == "S_SSA"
     val isVtt: Boolean
-        get() = codec == "S_TEXT/WEBVTT"
+        get() = codec == "S_TEXT/WEBVTT" || codec.startsWith("D_WEBVTT/")
+    /** Nama format untuk pesan error/info. */
+    val codecLabel: String
+        get() = codec.removePrefix("S_TEXT/").removePrefix("D_").ifEmpty { "?" }
     val isEnglish: Boolean
         get() {
             val l = lang.lowercase()
@@ -42,6 +46,14 @@ class MkvParser(
     private val progress: (Float) -> Unit,
     private val alive: () -> Boolean
 ) {
+    /** Kalau >= 0, hanya track bernomor ini yang dibaca (dipakai untuk subtitle bawaan di player). */
+    var onlyTrack = -1L
+
+    /** Dipanggil tiap selesai satu cluster (untuk menampilkan subtitle bertahap selagi file dipindai). */
+    var onCluster: (() -> Unit)? = null
+
+    fun trackFor(n: Long): SubTrack? = tracks[n]
+
     private companion object {
         const val UNKNOWN = -1L
         const val ERR = -2L
@@ -253,7 +265,9 @@ class MkvParser(
         if (wanted != null) return
         val m = LinkedHashMap<Long, SubTrack>()
         for (t in tracks.values) {
-            if (t.isText && (!onlyEnglish || t.isEnglish)) m[t.number] = t
+            if (!t.isText) continue
+            if (onlyTrack >= 0) { if (t.number == onlyTrack) m[t.number] = t }
+            else if (!onlyEnglish || t.isEnglish) m[t.number] = t
         }
         wanted = m
     }
@@ -284,6 +298,7 @@ class MkvParser(
                 parseCluster(cend, sz == UNKNOWN, w)
                 if (sz != UNKNOWN) pos = cend
                 progress(pos.toFloat() / fileSize.toFloat())
+                onCluster?.invoke()
                 continue
             }
             if (sz < 0) return

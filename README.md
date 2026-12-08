@@ -1,5 +1,10 @@
-# KataKlik v3
+# KataKlik v4
 Pemutar video native (LibVLC, mendukung MKV) + terjemah subtitle klik-kata **offline** (Google ML Kit) + extractor subtitle MKV bawaan.
+
+## Yang baru di v4
+- **WebM sekarang bisa di-extract**: subtitle WebM memakai codec `D_WEBVTT/SUBTITLES` (bukan `S_TEXT/WEBVTT` seperti MKV), sebelumnya tidak dikenali. Sekarang WebVTT di WebM dan MKV sama-sama didukung, termasuk bintik hijau di thumbnail.
+- **Sumber subtitle di player**: di panel Setting pilih **Subtitle luar** (.srt) atau **Bawaan video**. Mode Bawaan mematikan subtitle luar dan mengambil teks langsung dari track subtitle di dalam MKV/WebM untuk ketuk-kata. Bila ada beberapa bahasa, pilih track-nya di panel. Pilihan diingat per video.
+- Subtitle bawaan dibaca bertahap di latar: baris muncul sambil file dipindai (bisa beberapa detik di file besar). Kalau loncat jauh ke depan sebelum pemindaian sampai, subtitle muncul setelah pemindaian menyusul.
 
 ## Yang baru di v3
 - **Terjemahan offline Google ML Kit** (Inggris ke Indonesia) menggantikan kamus Gidic. Kode diambil dari Kamus 3.
@@ -15,8 +20,8 @@ Pemutar video native (LibVLC, mendukung MKV) + terjemah subtitle klik-kata **off
 
 ## Build otomatis (GitHub)
 1. Pastikan file `.github/workflows/build.yml` sudah ada di repo (tambahkan manual sekali; workflow tidak bisa dipasang lewat ZIP).
-2. Upload `KataKlik-v3.zip` ke root repo. Workflow mengekstrak ZIP, mengganti source lama, menghapus ZIP, lalu membuild.
-3. APK ada di tab **Releases** (`KataKlik-v3.apk`) dan di Actions > Artifacts.
+2. Upload `KataKlik-v4.zip` ke root repo. Workflow mengekstrak ZIP, mengganti source lama, menghapus ZIP, lalu membuild.
+3. APK ada di tab **Releases** (`KataKlik-v4.apk`) dan di Actions > Artifacts.
 
 APK hanya arm64-v8a. Tanda tangan memakai kunci tetap `app/kataklik.keystore`, jadi build berikutnya bisa menimpa app tanpa uninstall.
 

@@ -69,6 +69,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
@@ -173,6 +174,13 @@ fun KataKlikApp(activity: ComponentActivity) {
         } catch (_: Exception) {}
     }
     LaunchedEffect(panelOpen) { if (panelOpen) readAudio() }
+
+    // Subtitle bawaan video (MKV/WebM): track teks yang ditemukan + track terpilih
+    val scope = rememberCoroutineScope()
+    var embTracks by remember { mutableStateOf<List<SubTrack>>(emptyList()) }
+    var embSel by remember { mutableLongStateOf(-1L) }
+    var embBusy by remember { mutableStateOf(false) }
+    val embGen = remember { java.util.concurrent.atomic.AtomicInteger(0) }
 
     // Simpan posisi nonton per video (lanjut dari situ saat dibuka lagi).
     fun savePos() {
@@ -333,6 +341,7 @@ fun KataKlikApp(activity: ComponentActivity) {
         cues = emptyList(); caption = ""; curIdx = -1; selRange = null; popupOpen = false
         hasPlayed[0] = false
         audioDone[0] = false; audioList = emptyList(); curAudio = -1
+        embGen.incrementAndGet(); embTracks = emptyList(); embSel = -1L; embBusy = false
         onlineDialog = false
         panelOpen = false
         current = v
@@ -342,6 +351,7 @@ fun KataKlikApp(activity: ComponentActivity) {
         savePos()
         try { player.stop() } catch (_: Exception) {}
         popupOpen = false; selRange = null; subDialog = false; onlineDialog = false; panelOpen = false
+        embGen.incrementAndGet(); embBusy = false
         setBrightness(-1f)      // di luar player ikut kecerahan sistem; nilai terakhir tetap diingat
         posTick++
         cues = emptyList(); caption = ""; curIdx = -1
@@ -365,8 +375,79 @@ fun KataKlikApp(activity: ComponentActivity) {
         return true
     }
 
-    // Video dipilih -> player muncul. Lanjut dari posisi terakhir, subtitle otomatis
-    // (yang terakhir dipilih, lalu srt senama); kalau tidak ada, popup pilih subtitle tampil.
+    /** Baca subtitle teks bawaan satu track secara bertahap (muncul sambil file dipindai di latar). */
+    fun startEmbedded(v: VideoItem, trackNo: Long) {
+        val gen = embGen.incrementAndGet()
+        embSel = trackNo
+        cues = emptyList(); caption = ""; curIdx = -1
+        embBusy = true
+        scope.launch(Dispatchers.IO) {
+            try {
+                ctx.contentResolver.openFileDescriptor(v.uri, "r")?.use { pfd ->
+                    val ch = java.io.FileInputStream(pfd.fileDescriptor).channel
+                    val p = MkvParser(ch, false, { }, { embGen.get() == gen })
+                    p.onlyTrack = trackNo
+                    var last = 0L
+                    p.onCluster = {
+                        val now = System.currentTimeMillis()
+                        if (now - last > 1500) {
+                            last = now
+                            val t = p.trackFor(trackNo)
+                            if (t != null && embGen.get() == gen) {
+                                val list = parseSrt(SrtWriter.build(t))
+                                if (list.isNotEmpty()) cues = list
+                            }
+                        }
+                    }
+                    p.parse()
+                    val t = p.trackFor(trackNo)
+                    if (t != null && embGen.get() == gen) {
+                        val list = parseSrt(SrtWriter.build(t))
+                        if (list.isNotEmpty()) cues = list
+                    }
+                }
+            } catch (_: Throwable) {}
+            if (embGen.get() == gen) embBusy = false
+        }
+    }
+
+    /** Muat subtitle untuk video: sumber "bawaan video" atau "subtitle luar" sesuai pengaturan. */
+    suspend fun loadSubsFor(v: VideoItem) {
+        if (s.useEmbedded) {
+            if (SubProbe.isMkv(v.name)) {
+                val all: List<SubTrack> = withContext(Dispatchers.IO) {
+                    try {
+                        ctx.contentResolver.openFileDescriptor(v.uri, "r")?.use { pfd ->
+                            MkvParser(java.io.FileInputStream(pfd.fileDescriptor).channel, false, { }, { true }).probe()
+                        } ?: emptyList()
+                    } catch (_: Throwable) { emptyList() }
+                }
+                val texts = all.filter { it.isText }
+                embTracks = texts
+                if (texts.isNotEmpty()) {
+                    val savedNo = prefs.getLong("emb:${v.path}", -1L)
+                    val pick = texts.firstOrNull { it.number == savedNo } ?: texts.firstOrNull { it.isEnglish } ?: texts.first()
+                    startEmbedded(v, pick.number)
+                    player.play()
+                    return
+                }
+                Toast.makeText(
+                    ctx,
+                    if (all.isEmpty()) "Video ini tidak punya subtitle bawaan. Memakai subtitle luar."
+                    else "Subtitle bawaan berupa gambar atau format tidak didukung (${all.joinToString { it.codecLabel }}). Memakai subtitle luar.",
+                    Toast.LENGTH_LONG
+                ).show()
+            } else {
+                Toast.makeText(ctx, "Subtitle bawaan hanya untuk MKV/WebM. Memakai subtitle luar.", Toast.LENGTH_LONG).show()
+            }
+        }
+        val saved = prefs.getString("sub:${v.path}", null)
+        val auto = withContext(Dispatchers.IO) { findAutoSub(saved, v) }
+        val ok = auto != null && applySrt(decodeSubtitle(auto.second), auto.first)
+        if (!ok) subDialog = true
+    }
+
+    // Video dipilih -> player muncul. Lanjut dari posisi terakhir, lalu subtitle dimuat sesuai sumber pilihan.
     LaunchedEffect(current) {
         val v = current
         if (v != null) {
@@ -374,11 +455,18 @@ fun KataKlikApp(activity: ComponentActivity) {
             val start = prefs.getLong("pos:${v.path}", 0L)
             openMedia(v.uri, if (start > 3000) start - 3000 else 0L, false)
             if (start > 3000) Toast.makeText(ctx, "Lanjut dari ${fmtTime(start)}", Toast.LENGTH_SHORT).show()
-            val saved = prefs.getString("sub:${v.path}", null)
-            val auto = withContext(Dispatchers.IO) { findAutoSub(saved, v) }
-            val ok = auto != null && applySrt(decodeSubtitle(auto.second), auto.first)
-            if (!ok) subDialog = true
+            loadSubsFor(v)
         }
+    }
+
+    /** Ganti sumber subtitle (luar / bawaan video) dari panel Setting. */
+    fun switchSource(emb: Boolean) {
+        val v = current ?: return
+        s.useEmbedded = emb
+        embGen.incrementAndGet(); embBusy = false; embTracks = emptyList(); embSel = -1L
+        cues = emptyList(); caption = ""; curIdx = -1
+        if (!emb) panelOpen = false
+        scope.launch { loadSubsFor(v) }
     }
 
     // Simpan subtitle yang diunduh/dipilih manual ke file lalu pasang.
@@ -764,6 +852,18 @@ fun KataKlikApp(activity: ComponentActivity) {
                                 },
                                 onOpenSub = { openSubDialog() },
                                 onSetDecode = { setDecode(it) },
+                                onSetSource = { switchSource(it) },
+                                embTracks = embTracks.map { t ->
+                                    t.number to listOf(t.name, t.lang).filter { x -> x.isNotBlank() }.joinToString(" · ").ifEmpty { "Track ${t.number}" }
+                                },
+                                curEmb = embSel,
+                                embBusy = embBusy,
+                                onPickEmb = { no ->
+                                    current?.let { v ->
+                                        prefs.edit().putLong("emb:${v.path}", no).apply()
+                                        startEmbedded(v, no)
+                                    }
+                                },
                                 onClose = { panelOpen = false }
                             )
                         }

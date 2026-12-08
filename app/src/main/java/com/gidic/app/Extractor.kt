@@ -79,7 +79,7 @@ object Extractor {
             if (cancel.get()) return "dibatalkan"
             if (subs.isEmpty()) return "tidak ada subtitle"
             val textTracks = subs.filter { it.isText }
-            if (textTracks.isEmpty()) return "subtitle berupa gambar (PGS/VobSub), dilewati"
+            if (textTracks.isEmpty()) return "format subtitle belum didukung: " + subs.joinToString(", ") { it.codecLabel } + " (gambar atau lainnya)"
             if (onlyEn && textTracks.none { it.isEnglish }) return "tidak ada subtitle English"
             val wanted = textTracks.filter { it.cues.isNotEmpty() && (!onlyEn || it.isEnglish) }
             if (wanted.isEmpty()) return "subtitle kosong"

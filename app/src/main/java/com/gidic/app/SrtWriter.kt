@@ -5,6 +5,7 @@ private class SrtLine(val start: Long, var end: Long, val text: String)
 object SrtWriter {
     private val assOverride = Regex("\\{[^}]*\\}")
     private val assDrawing = Regex("\\{[^}]*\\\\p[1-9][^}]*\\}")
+    private val vttSettings = Regex("^((vertical|line|position|size|align|region):\\S+\\s*)+$")
     private val vttTag = Regex("<(?!/?[ibu]>)[^>]*>")
 
     fun build(t: SubTrack): String {
@@ -43,6 +44,13 @@ object SrtWriter {
             s = s.replace("\\N", "\n").replace("\\n", "\n").replace("\\h", " ")
             s = assOverride.replace(s, "")
         } else if (t.isVtt) {
+            // Blok WebVTT di MKV/WebM bisa berformat "identifier\nsettings\npayload" (kosong = baris kosong):
+            // buang baris kosong dan baris pengaturan (align:, position:, line:, size:, vertical:, region:) di awal.
+            var ls = s.split("\n")
+            if (t.codec == "S_TEXT/WEBVTT" && ls.size >= 3 && !ls[0].contains("-->")) ls = ls.drop(2)
+            var k = 0
+            while (k < ls.size && (ls[k].isBlank() || vttSettings.matches(ls[k].trim()))) k++
+            s = ls.drop(k).joinToString("\n")
             s = vttTag.replace(s, "")
                 .replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
         }
