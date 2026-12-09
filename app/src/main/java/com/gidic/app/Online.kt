@@ -42,7 +42,7 @@ import java.nio.ByteOrder
 
 /** Klien OpenSubtitles REST API (opensubtitles.com). Hanya subtitle bahasa Inggris. */
 object OpenSubs {
-    private const val UA = "KataKlik v4.0"
+    private const val UA = "KataKlik v5.0"
     private const val DEFAULT_HOST = "api.opensubtitles.com"
 
     data class Creds(val key: String, val user: String, val pass: String)

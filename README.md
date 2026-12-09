@@ -1,5 +1,13 @@
-# KataKlik v4
+# KataKlik v5
 Pemutar video native (LibVLC, mendukung MKV) + terjemah subtitle klik-kata **offline** (Google ML Kit) + extractor subtitle MKV bawaan.
+
+## Yang baru di v5
+- **Muncul di "Open with"**: KataKlik terdaftar sebagai pemutar video (file manager, browser, app lain). Menerima `content://`, `file://`, `http://`, `https://` dengan tipe video (MKV, MP4, WebM, HLS, dll) dan juga tautan tanpa tipe yang berakhiran ekstensi video.
+- **External player untuk Stremio**: di Stremio > Settings > Player, pilih **Android chooser / let Android choose**, lalu pilih KataKlik (Just once dulu untuk uji). Stream (mis. `http://127.0.0.1:11470/...`) langsung masuk player tanpa lewat Home dan tanpa minta izin media.
+- **Lanjut nonton**: posisi terakhir stream diingat per URL (tanpa query), posisi dari app pemanggil (`position`) dipakai bila ada.
+- **Subtitle kiriman pemanggil** (`subs`) dipakai lebih dulu bila ada; kalau tidak ada, jalur biasa (srt senama, pilih file, cari online) tetap berlaku. Subtitle bawaan MKV hanya untuk file lokal, bukan stream jaringan.
+- **Tombol Back** di player yang dibuka dari app lain: menutup KataKlik dan kembali ke app itu (Stremio), sambil mengirim posisi/durasi terakhir (`position`, `duration`).
+- Versi: nama app, versionCode 5.
 
 ## Yang baru di v4
 - **WebM sekarang bisa di-extract**: subtitle WebM memakai codec `D_WEBVTT/SUBTITLES` (bukan `S_TEXT/WEBVTT` seperti MKV), sebelumnya tidak dikenali. Sekarang WebVTT di WebM dan MKV sama-sama didukung, termasuk bintik hijau di thumbnail.

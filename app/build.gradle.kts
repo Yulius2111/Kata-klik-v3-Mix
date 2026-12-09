@@ -9,8 +9,8 @@ android {
         applicationId = "com.gidic.kataklik"
         minSdk = 24
         targetSdk = 34
-        versionCode = 4
-        versionName = "4.0"
+        versionCode = 5
+        versionName = "5.0"
         // Hanya ARM 64-bit (LibVLC memuat semua ABI -> APK jadi sangat besar kalau tidak dibatasi)
         ndk { abiFilters += "arm64-v8a" }
     }

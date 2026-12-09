@@ -2,6 +2,8 @@
 
 package com.gidic.app
 
+import android.app.Activity
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
@@ -83,14 +85,23 @@ private val WORD = Regex("[\\w’'-]+")
 private const val XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 class MainActivity : ComponentActivity() {
+    /** Intent baru dari app lain (mis. Stremio) saat KataKlik sudah terbuka. */
+    var newIntentState by mutableStateOf<Intent?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent { MaterialTheme(colorScheme = darkColorScheme(primary = Accent)) { KataKlikApp(this) } }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        newIntentState = intent
+    }
 }
 
 @Composable
-fun KataKlikApp(activity: ComponentActivity) {
+fun KataKlikApp(activity: MainActivity) {
     val ctx = LocalContext.current
     val libVLC = remember { LibVLC(ctx, arrayListOf("--no-spu")) }
     val player = remember { MediaPlayer(libVLC) }
@@ -115,7 +126,12 @@ fun KataKlikApp(activity: ComponentActivity) {
     var showVocab by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var extractorOpen by remember { mutableStateOf(false) }
-    var current by remember { mutableStateOf<VideoItem?>(null) }
+    // Dibuka dari app lain (Stremio / Open with)? Langsung masuk player, tanpa melewati Home.
+    val initialExt = remember { External.parse(ctx, activity.intent) }
+    var externalMode by remember { mutableStateOf(initialExt != null) }
+    var extSubs by remember { mutableStateOf(initialExt?.subs ?: emptyList<Uri>()) }
+    var extStartMs by remember { mutableLongStateOf(initialExt?.startMs ?: 0L) }
+    var current by remember { mutableStateOf<VideoItem?>(initialExt?.item) }
     var subDialog by remember { mutableStateOf(false) }
     var onlineDialog by remember { mutableStateOf(false) }
     var posTick by remember { mutableIntStateOf(0) }
@@ -133,7 +149,7 @@ fun KataKlikApp(activity: ComponentActivity) {
     var cues by remember { mutableStateOf<List<Cue>>(emptyList()) }
     var caption by remember { mutableStateOf("") }
     var curIdx by remember { mutableIntStateOf(-1) }
-    var videoName by remember { mutableStateOf("") }
+    var videoName by remember { mutableStateOf(initialExt?.item?.name ?: "") }
     var showControls by remember { mutableStateOf(false) }
     var popupOpen by remember { mutableStateOf(false) }
     var popupWord by remember { mutableStateOf("") }
@@ -208,7 +224,7 @@ fun KataKlikApp(activity: ComponentActivity) {
         hasPerm = granted
         fileAccess = Library.hasFileAccess(ctx)
     }
-    LaunchedEffect(Unit) { if (!hasPerm) reqPerm.launch(Library.videoPerm()) }
+    LaunchedEffect(Unit) { if (!hasPerm && !externalMode) reqPerm.launch(Library.videoPerm()) }
     LaunchedEffect(hasPerm, refreshKey) {
         if (hasPerm) {
             loading = true
@@ -319,10 +335,14 @@ fun KataKlikApp(activity: ComponentActivity) {
 
     fun openMedia(uri: Uri, startMs: Long, autoPlay: Boolean) {
         try {
-            pfdRef[0]?.close()
-            val pfd = ctx.contentResolver.openFileDescriptor(uri, "r")!!
-            pfdRef[0] = pfd
-            val media = Media(libVLC, pfd.fileDescriptor)
+            pfdRef[0]?.close(); pfdRef[0] = null
+            val media = if (uri.isRemote()) {
+                Media(libVLC, uri).also { it.addOption(":network-caching=3000") }
+            } else {
+                val pfd = ctx.contentResolver.openFileDescriptor(uri, "r")!!
+                pfdRef[0] = pfd
+                Media(libVLC, pfd.fileDescriptor)
+            }
             media.setHWDecoderEnabled(!s.softwareDecode, false)
             if (startMs > 0) media.addOption(":start-time=${startMs / 1000.0}")
             player.media = media
@@ -336,8 +356,10 @@ fun KataKlikApp(activity: ComponentActivity) {
 
     fun playVideo(v: VideoItem) {
         videoName = v.name
-        lastId = v.id
-        prefs.edit().putLong("lastVideoId", v.id).apply()
+        if (v.id >= 0) {
+            lastId = v.id
+            prefs.edit().putLong("lastVideoId", v.id).apply()
+        }
         cues = emptyList(); caption = ""; curIdx = -1; selRange = null; popupOpen = false
         hasPlayed[0] = false
         audioDone[0] = false; audioList = emptyList(); curAudio = -1
@@ -348,6 +370,8 @@ fun KataKlikApp(activity: ComponentActivity) {
     }
 
     fun closePlayer() {
+        val endPos = try { max(0L, player.time) } catch (_: Exception) { 0L }
+        val endLen = try { max(0L, player.length) } catch (_: Exception) { 0L }
         savePos()
         try { player.stop() } catch (_: Exception) {}
         popupOpen = false; selRange = null; subDialog = false; onlineDialog = false; panelOpen = false
@@ -357,6 +381,16 @@ fun KataKlikApp(activity: ComponentActivity) {
         cues = emptyList(); caption = ""; curIdx = -1
         playing = false; posMs = 0L; lenMs = 0L
         current = null
+        if (externalMode) {
+            // Hasil untuk app pemanggil (format MX Player + VLC), lalu kembali ke app itu (Stremio).
+            activity.setResult(
+                Activity.RESULT_OK,
+                Intent().putExtra("position", endPos.toInt()).putExtra("duration", endLen.toInt())
+                    .putExtra("extra_position", endPos).putExtra("extra_duration", endLen)
+                    .putExtra("end_by", "user")
+            )
+            activity.finish()
+        }
     }
 
     /** Pasang subtitle. path = lokasi file (diingat untuk video ini). Mengembalikan false bila tidak valid. */
@@ -413,7 +447,20 @@ fun KataKlikApp(activity: ComponentActivity) {
 
     /** Muat subtitle untuk video: sumber "bawaan video" atau "subtitle luar" sesuai pengaturan. */
     suspend fun loadSubsFor(v: VideoItem) {
-        if (s.useEmbedded) {
+        // Subtitle kiriman app pemanggil (mis. Stremio) dipakai lebih dulu.
+        if (extSubs.isNotEmpty()) {
+            val list = extSubs
+            extSubs = emptyList()
+            for (u in list) {
+                val bytes = withContext(Dispatchers.IO) { External.readBytes(ctx, u) }
+                if (bytes != null && bytes.isNotEmpty() && parseSrt(decodeSubtitle(bytes)).isNotEmpty()) {
+                    applySrt(decodeSubtitle(bytes), null)
+                    return
+                }
+            }
+        }
+        // Stream jaringan: subtitle bawaan tidak bisa dipindai, langsung ke subtitle luar.
+        if (s.useEmbedded && !v.uri.isRemote()) {
             if (SubProbe.isMkv(v.name)) {
                 val all: List<SubTrack> = withContext(Dispatchers.IO) {
                     try {
@@ -452,11 +499,24 @@ fun KataKlikApp(activity: ComponentActivity) {
         val v = current
         if (v != null) {
             while (!attached[0]) delay(16)
-            val start = prefs.getLong("pos:${v.path}", 0L)
+            val start = if (extStartMs > 0) extStartMs.also { extStartMs = 0L } else prefs.getLong("pos:${v.path}", 0L)
             openMedia(v.uri, if (start > 3000) start - 3000 else 0L, false)
             if (start > 3000) Toast.makeText(ctx, "Lanjut dari ${fmtTime(start)}", Toast.LENGTH_SHORT).show()
             loadSubsFor(v)
         }
+    }
+
+    // App lain (Stremio) memutar video baru saat KataKlik sudah terbuka.
+    LaunchedEffect(activity.newIntentState) {
+        val i = activity.newIntentState ?: return@LaunchedEffect
+        activity.newIntentState = null
+        val e = External.parse(ctx, i) ?: return@LaunchedEffect
+        if (current?.uri == e.item.uri) return@LaunchedEffect
+        externalMode = true
+        extSubs = e.subs
+        extStartMs = e.startMs
+        savePos()
+        playVideo(e.item)
     }
 
     /** Ganti sumber subtitle (luar / bawaan video) dari panel Setting. */
