@@ -417,9 +417,12 @@ fun KataKlikApp(activity: MainActivity) {
         embBusy = true
         scope.launch(Dispatchers.IO) {
             try {
-                ctx.contentResolver.openFileDescriptor(v.uri, "r")?.use { pfd ->
-                    val ch = java.io.FileInputStream(pfd.fileDescriptor).channel
-                    val p = MkvParser(ch, false, { }, { embGen.get() == gen })
+                val remote = v.uri.isRemote()
+                val pfd0 = if (remote) null else ctx.contentResolver.openFileDescriptor(v.uri, "r")
+                try {
+                    val src: RandomSource = if (remote) HttpSource(v.uri.toString())
+                        else FileSource(java.io.FileInputStream(pfd0!!.fileDescriptor).channel)
+                    val p = MkvParser(src, false, { }, { embGen.get() == gen })
                     p.onlyTrack = trackNo
                     var last = 0L
                     p.onCluster = {
@@ -432,6 +435,12 @@ fun KataKlikApp(activity: MainActivity) {
                                 if (list.isNotEmpty()) cues = list
                             }
                         }
+                        // Stream: jangan memindai jauh melewati posisi nonton (hemat data/torrent), maju lagi saat video berjalan.
+                        if (remote) {
+                            while (embGen.get() == gen && p.lastClusterMs > max(0L, player.time) + 15 * 60_000L) {
+                                try { Thread.sleep(1500) } catch (_: InterruptedException) { break }
+                            }
+                        }
                     }
                     p.parse()
                     val t = p.trackFor(trackNo)
@@ -439,7 +448,7 @@ fun KataKlikApp(activity: MainActivity) {
                         val list = parseSrt(SrtWriter.build(t))
                         if (list.isNotEmpty()) cues = list
                     }
-                }
+                } finally { try { pfd0?.close() } catch (_: Exception) {} }
             } catch (_: Throwable) {}
             if (embGen.get() == gen) embBusy = false
         }
@@ -459,14 +468,18 @@ fun KataKlikApp(activity: MainActivity) {
                 }
             }
         }
-        // Stream jaringan: subtitle bawaan tidak bisa dipindai, langsung ke subtitle luar.
-        if (s.useEmbedded && !v.uri.isRemote()) {
-            if (SubProbe.isMkv(v.name)) {
+        if (s.useEmbedded) {
+            // Stream (Stremio) tidak punya ekstensi di URL, jadi tetap dicoba; parser yang menentukan.
+            if (v.uri.isRemote() || SubProbe.isMkv(v.name)) {
                 val all: List<SubTrack> = withContext(Dispatchers.IO) {
                     try {
-                        ctx.contentResolver.openFileDescriptor(v.uri, "r")?.use { pfd ->
-                            MkvParser(java.io.FileInputStream(pfd.fileDescriptor).channel, false, { }, { true }).probe()
-                        } ?: emptyList()
+                        if (v.uri.isRemote()) {
+                            MkvParser(HttpSource(v.uri.toString()), false, { }, { true }).probe()
+                        } else {
+                            ctx.contentResolver.openFileDescriptor(v.uri, "r")?.use { pfd ->
+                                MkvParser(java.io.FileInputStream(pfd.fileDescriptor).channel, false, { }, { true }).probe()
+                            } ?: emptyList()
+                        }
                     } catch (_: Throwable) { emptyList() }
                 }
                 val texts = all.filter { it.isText }

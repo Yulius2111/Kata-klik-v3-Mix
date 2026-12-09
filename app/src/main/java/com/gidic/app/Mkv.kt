@@ -41,11 +41,17 @@ class SubTrack {
  * Membaca lewat FileChannel (posisi acak), jadi video besar tidak dimuat ke memori.
  */
 class MkvParser(
-    private val ch: FileChannel,
+    private val ch: RandomSource,
     private val onlyEnglish: Boolean,
     private val progress: (Float) -> Unit,
     private val alive: () -> Boolean
 ) {
+    constructor(f: FileChannel, onlyEnglish: Boolean, progress: (Float) -> Unit, alive: () -> Boolean) :
+        this(FileSource(f), onlyEnglish, progress, alive)
+
+    /** Waktu (ms) cluster yang terakhir selesai dibaca. */
+    val lastClusterMs: Long get() = clusterTc * timecodeScale / 1_000_000L
+
     /** Kalau >= 0, hanya track bernomor ini yang dibaca (dipakai untuk subtitle bawaan di player). */
     var onlyTrack = -1L
 
